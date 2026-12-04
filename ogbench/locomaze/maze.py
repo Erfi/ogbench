@@ -45,6 +45,7 @@ def make_maze_env(loco_env_type, maze_env_type, *args, **kwargs):
             add_noise_to_goal=True,
             reward_task_id=None,
             use_oracle_rep=False,
+            add_random_tasks=False,
             *args,
             **kwargs,
         ):
@@ -63,6 +64,7 @@ def make_maze_env(loco_env_type, maze_env_type, *args, **kwargs):
                     single-task mode with the specified task ID. The task ID must be either a valid task ID or 0, where
                     0 means using the default task.
                 use_oracle_rep: Whether to use oracle goal representations.
+                add_random_tasks: Whether to add random tasks to the pre-defined tasks.
                 *args: Additional arguments to pass to the parent locomotion environment.
                 **kwargs: Additional keyword arguments to pass to the parent locomotion environment.
             """
@@ -75,6 +77,7 @@ def make_maze_env(loco_env_type, maze_env_type, *args, **kwargs):
             self._add_noise_to_goal = add_noise_to_goal
             self._reward_task_id = reward_task_id
             self._use_oracle_rep = use_oracle_rep
+            self._add_random_tasks = add_random_tasks
 
             assert ob_type in ["states", "pixels"]
             assert success_timing in ["pre", "post"]
@@ -219,7 +222,9 @@ def make_maze_env(loco_env_type, maze_env_type, *args, **kwargs):
 
             self.custom_renderer = None
             if self._ob_type == "pixels":
-                self.observation_space = Box(low=0, high=255, shape=(64, 64, 3), dtype=np.uint8)
+                self.observation_space = Box(
+                    low=0, high=255, shape=(64, 64, 3), dtype=np.uint8
+                )
 
                 # Manually color the floor to enable the agent to infer its position from the observation.
                 tex_grid = self.model.tex("grid")
@@ -227,7 +232,9 @@ def make_maze_env(loco_env_type, maze_env_type, *args, **kwargs):
                 tex_width = tex_grid.width[0]
                 # MuJoCo 3.2.1 changed the attribute name from 'tex_rgb' to 'tex_data'.
                 attr_name = "tex_rgb" if hasattr(self.model, "tex_rgb") else "tex_data"
-                tex_rgb = getattr(self.model, attr_name)[tex_grid.adr[0] : tex_grid.adr[0] + 3 * tex_height * tex_width]
+                tex_rgb = getattr(self.model, attr_name)[
+                    tex_grid.adr[0] : tex_grid.adr[0] + 3 * tex_height * tex_width
+                ]
                 tex_rgb = tex_rgb.reshape(tex_height, tex_width, 3)
                 for x in range(tex_height):
                     for y in range(tex_width):
@@ -239,7 +246,9 @@ def make_maze_env(loco_env_type, maze_env_type, *args, **kwargs):
                 self.initialize_renderer()
             else:
                 ex_ob = self.get_ob()
-                self.observation_space = Box(low=-np.inf, high=np.inf, shape=ex_ob.shape, dtype=ex_ob.dtype)
+                self.observation_space = Box(
+                    low=-np.inf, high=np.inf, shape=ex_ob.shape, dtype=ex_ob.dtype
+                )
 
         def update_tree(self, tree):
             """Update the XML tree to include the maze."""
@@ -263,7 +272,9 @@ def make_maze_env(loco_env_type, maze_env_type, *args, **kwargs):
                         )
 
             # Adjust floor size.
-            center_x, center_y = 2 * (self.maze_map.shape[1] - 3), 2 * (self.maze_map.shape[0] - 3)
+            center_x, center_y = 2 * (self.maze_map.shape[1] - 3), 2 * (
+                self.maze_map.shape[0] - 3
+            )
             size_x, size_y = 2 * self.maze_map.shape[1], 2 * self.maze_map.shape[0]
             floor = tree.find('.//geom[@name="floor"]')
             floor.set("pos", f"{center_x} {center_y} 0")
@@ -312,9 +323,15 @@ def make_maze_env(loco_env_type, maze_env_type, *args, **kwargs):
                 grid.set("texuniform", "false")
                 if loco_env_type == "ant":
                     # Color one leg white to break symmetry.
-                    tree.find('.//geom[@name="aux_1_geom"]').set("material", "self_white")
-                    tree.find('.//geom[@name="left_leg_geom"]').set("material", "self_white")
-                    tree.find('.//geom[@name="left_ankle_geom"]').set("material", "self_white")
+                    tree.find('.//geom[@name="aux_1_geom"]').set(
+                        "material", "self_white"
+                    )
+                    tree.find('.//geom[@name="left_leg_geom"]').set(
+                        "material", "self_white"
+                    )
+                    tree.find('.//geom[@name="left_ankle_geom"]').set(
+                        "material", "self_white"
+                    )
             else:
                 # Only show the target for states-based observation.
                 ET.SubElement(
@@ -345,7 +362,9 @@ def make_maze_env(loco_env_type, maze_env_type, *args, **kwargs):
             tasks = []
             free_cells = np.argwhere(self.maze_map == 0)
             while len(tasks) < num_tasks:
-                init_ij, goal_ij = free_cells[np.random.choice(len(free_cells), size=2, replace=False)]
+                init_ij, goal_ij = free_cells[
+                    np.random.choice(len(free_cells), size=2, replace=False)
+                ]
                 dist = np.linalg.norm(np.array(init_ij) - np.array(goal_ij), ord=1)
                 if dist > min_dist:  # Only add tasks that are sufficiently far apart
                     tasks.append([tuple(init_ij), tuple(goal_ij)])
@@ -354,75 +373,86 @@ def make_maze_env(loco_env_type, maze_env_type, *args, **kwargs):
         def set_tasks(self):
             # `tasks` is a list of tasks, where each task is a list of two tuples: (init_ij, goal_ij).
             if self._maze_type == "arena":
-                single_tasks = [
+                tasks = [
                     [(1, 1), (6, 6)],
                     [(6, 1), (1, 6)],
                     [(5, 3), (4, 2)],
                     [(6, 5), (6, 1)],
                     [(2, 6), (1, 1)],
                 ]
-                random_tasks = self.random_tasks(num_tasks=100, min_dist=2)
-                tasks = single_tasks + random_tasks
+                if self._add_random_tasks:
+                    random_tasks = self.random_tasks(num_tasks=100, min_dist=2)
+                    tasks = tasks + random_tasks
+
             elif self._maze_type == "wall":
-                single_tasks = [
+                tasks = [
                     [(1, 1), (6, 6)],
                     [(6, 1), (1, 6)],
                     [(5, 1), (5, 3)],
                     [(6, 3), (5, 5)],
                     [(5, 6), (1, 2)],
                 ]
-                random_tasks = self.random_tasks(num_tasks=100, min_dist=2)
-                tasks = single_tasks + random_tasks
+                if self._add_random_tasks:
+                    random_tasks = self.random_tasks(num_tasks=100, min_dist=2)
+                    tasks = tasks + random_tasks
+
             elif self._maze_type == "rooms":
-                single_tasks = [
+                tasks = [
                     [(1, 1), (7, 7)],
                     [(7, 1), (1, 7)],
                     [(1, 7), (7, 1)],
                     [(3, 3), (5, 5)],
                     [(5, 3), (3, 5)],
                 ]
-                random_tasks = self.random_tasks(num_tasks=100, min_dist=2)
-                tasks = single_tasks + random_tasks
+                if self._add_random_tasks:
+                    random_tasks = self.random_tasks(num_tasks=100, min_dist=2)
+                    tasks = tasks + random_tasks
+
             elif self._maze_type == "medium":
-                single_tasks = [
+                tasks = [
                     [(1, 1), (6, 6)],
                     [(6, 1), (1, 6)],
                     [(5, 3), (4, 2)],
                     [(6, 5), (6, 1)],
                     [(2, 6), (1, 1)],
                 ]
-                random_tasks = self.random_tasks(num_tasks=100, min_dist=2)
-                tasks = single_tasks + random_tasks
+                if self._add_random_tasks:
+                    random_tasks = self.random_tasks(num_tasks=100, min_dist=2)
+                    tasks = tasks + random_tasks
+
             elif self._maze_type == "large":
-                single_tasks = [
+                tasks = [
                     [(1, 1), (7, 10)],
                     [(5, 4), (7, 1)],
                     [(7, 4), (1, 10)],
                     [(3, 8), (5, 4)],
                     [(1, 1), (5, 4)],
                 ]
-                random_tasks = self.random_tasks(num_tasks=100, min_dist=2)
-                tasks = single_tasks + random_tasks
+                if self._add_random_tasks:
+                    random_tasks = self.random_tasks(num_tasks=100, min_dist=2)
+                    tasks = tasks + random_tasks
             elif self._maze_type == "giant":
-                single_tasks = [
+                tasks = [
                     [(1, 1), (10, 14)],
                     [(1, 14), (10, 1)],
                     [(8, 14), (1, 1)],
                     [(8, 3), (5, 12)],
                     [(5, 9), (3, 8)],
                 ]
-                random_tasks = self.random_tasks(num_tasks=100, min_dist=2)
-                tasks = single_tasks + random_tasks
+                if self._add_random_tasks:
+                    random_tasks = self.random_tasks(num_tasks=100, min_dist=2)
+                    tasks = tasks + random_tasks
             elif self._maze_type == "teleport":
-                single_tasks = [
+                tasks = [
                     [(1, 10), (7, 1)],
                     [(1, 1), (7, 10)],
                     [(5, 6), (7, 10)],
                     [(7, 1), (7, 10)],
                     [(5, 6), (7, 1)],
                 ]
-                random_tasks = self.random_tasks(num_tasks=100, min_dist=2)
-                tasks = single_tasks + random_tasks
+                if self._add_random_tasks:
+                    random_tasks = self.random_tasks(num_tasks=100, min_dist=2)
+                    tasks = tasks + random_tasks
             else:
                 raise ValueError(f"Unknown maze type: {self._maze_type}")
 
@@ -456,12 +486,16 @@ def make_maze_env(loco_env_type, maze_env_type, *args, **kwargs):
             # Set the task goal.
             if self._reward_task_id is not None:
                 # Use the pre-defined task.
-                assert 1 <= self._reward_task_id <= self.num_tasks, f"Task ID must be in [1, {self.num_tasks}]."
+                assert (
+                    1 <= self._reward_task_id <= self.num_tasks
+                ), f"Task ID must be in [1, {self.num_tasks}]."
                 self.cur_task_id = self._reward_task_id
                 self.cur_task_info = self.task_infos[self.cur_task_id - 1]
             elif "task_id" in options:
                 # Use the pre-defined task.
-                assert 1 <= options["task_id"] <= self.num_tasks, f"Task ID must be in [1, {self.num_tasks}]."
+                assert (
+                    1 <= options["task_id"] <= self.num_tasks
+                ), f"Task ID must be in [1, {self.num_tasks}]."
                 self.cur_task_id = options["task_id"]
                 self.cur_task_info = self.task_infos[self.cur_task_id - 1]
             elif "task_info" in options:
@@ -525,10 +559,15 @@ def make_maze_env(loco_env_type, maze_env_type, *args, **kwargs):
             if self._teleport_info is not None:
                 # Check if the agent is close to a inbound teleport.
                 for x, y in self._teleport_info["teleport_in_xys"]:
-                    if np.linalg.norm(self.get_xy() - np.array([x, y])) <= self._teleport_info["teleport_radius"] * 1.5:
+                    if (
+                        np.linalg.norm(self.get_xy() - np.array([x, y]))
+                        <= self._teleport_info["teleport_radius"] * 1.5
+                    ):
                         # Teleport the agent to a random outbound teleport.
                         teleport_out_xy = self._teleport_info["teleport_out_xys"][
-                            np.random.randint(len(self._teleport_info["teleport_out_xys"]))
+                            np.random.randint(
+                                len(self._teleport_info["teleport_out_xys"])
+                            )
                         ]
                         self.set_xy(np.array(teleport_out_xy))
                         break
@@ -660,8 +699,16 @@ def make_maze_env(loco_env_type, maze_env_type, *args, **kwargs):
             return x, y
 
         def add_noise(self, xy):
-            random_x = np.random.uniform(low=-self._noise, high=self._noise) * self._maze_unit / 4
-            random_y = np.random.uniform(low=-self._noise, high=self._noise) * self._maze_unit / 4
+            random_x = (
+                np.random.uniform(low=-self._noise, high=self._noise)
+                * self._maze_unit
+                / 4
+            )
+            random_y = (
+                np.random.uniform(low=-self._noise, high=self._noise)
+                * self._maze_unit
+                / 4
+            )
             return xy[0] + random_x, xy[1] + random_y
 
     class BallEnv(MazeEnv):
@@ -682,7 +729,9 @@ def make_maze_env(loco_env_type, maze_env_type, *args, **kwargs):
                 conaffinity="1",
                 condim="6",
             )
-            ET.SubElement(ball, "light", name="ball_light", pos="0 0 4", mode="trackcom")
+            ET.SubElement(
+                ball, "light", name="ball_light", pos="0 0 4", mode="trackcom"
+            )
 
         def set_tasks(self):
             # `tasks` is a list of tasks, where each task is a list of three tuples: (agent_init_ij, ball_init_ij,
@@ -729,12 +778,16 @@ def make_maze_env(loco_env_type, maze_env_type, *args, **kwargs):
             # Set the task goal.
             if self._reward_task_id is not None:
                 # Use the pre-defined task.
-                assert 1 <= self._reward_task_id <= self.num_tasks, f"Task ID must be in [1, {self.num_tasks}]."
+                assert (
+                    1 <= self._reward_task_id <= self.num_tasks
+                ), f"Task ID must be in [1, {self.num_tasks}]."
                 self.cur_task_id = self._reward_task_id
                 self.cur_task_info = self.task_infos[self.cur_task_id - 1]
             elif "task_id" in options:
                 # Use the pre-defined task.
-                assert 1 <= options["task_id"] <= self.num_tasks, f"Task ID must be in [1, {self.num_tasks}]."
+                assert (
+                    1 <= options["task_id"] <= self.num_tasks
+                ), f"Task ID must be in [1, {self.num_tasks}]."
                 self.cur_task_id = options["task_id"]
                 self.cur_task_info = self.task_infos[self.cur_task_id - 1]
             elif "task_info" in options:
@@ -752,8 +805,12 @@ def make_maze_env(loco_env_type, maze_env_type, *args, **kwargs):
                 render_goal = options["render_goal"]
 
             # Get initial and goal positions with noise.
-            agent_init_xy = self.add_noise(self.ij_to_xy(self.cur_task_info["agent_init_ij"]))
-            ball_init_xy = self.add_noise(self.ij_to_xy(self.cur_task_info["ball_init_ij"]))
+            agent_init_xy = self.add_noise(
+                self.ij_to_xy(self.cur_task_info["agent_init_ij"])
+            )
+            ball_init_xy = self.add_noise(
+                self.ij_to_xy(self.cur_task_info["ball_init_ij"])
+            )
             goal_xy = self.ij_to_xy(self.cur_task_info["goal_ij"])
             if self._add_noise_to_goal:
                 goal_xy = self.add_noise(goal_xy)
@@ -808,7 +865,10 @@ def make_maze_env(loco_env_type, maze_env_type, *args, **kwargs):
             return ob, reward, terminated, truncated, info
 
         def compute_success(self):
-            if np.linalg.norm(self.get_agent_ball_xy()[1] - self.cur_goal_xy) <= self._goal_tol:
+            if (
+                np.linalg.norm(self.get_agent_ball_xy()[1] - self.cur_goal_xy)
+                <= self._goal_tol
+            ):
                 return True
             else:
                 return False
